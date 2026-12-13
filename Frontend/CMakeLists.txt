@@ -5,6 +5,7 @@ find_program(ANTLR4_EXECUTABLE NAMES antlr4 REQUIRED)
 find_package(antlr4-runtime CONFIG REQUIRED)
 find_package(CLI11 CONFIG REQUIRED)
 find_package(LLVM CONFIG REQUIRED)
+find_package(SDL2 CONFIG REQUIRED)
 
 set(GRAMMAR "${CMAKE_CURRENT_SOURCE_DIR}/Warp.g4")
 set(GENERATED_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
@@ -42,6 +43,8 @@ add_executable(warpc
     src/AstBuilder.cpp
     src/Semantics.cpp
     src/IRGen.cpp
+    src/Jit.cpp
+    ../src/sim.c
     ${GENERATED_SOURCES}
     ${GENERATED_HEADERS}
 )
@@ -49,8 +52,9 @@ add_dependencies(warpc warp_parser)
 target_compile_features(warpc PRIVATE cxx_std_17)
 target_include_directories(warpc PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
+    "${CMAKE_CURRENT_SOURCE_DIR}/../include"
     "${GENERATED_DIR}"
 )
 target_include_directories(warpc SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
-target_link_libraries(warpc PRIVATE antlr4_shared CLI11::CLI11 LLVM)
+target_link_libraries(warpc PRIVATE antlr4_shared CLI11::CLI11 LLVM SDL2::SDL2)
 set_target_properties(warpc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")

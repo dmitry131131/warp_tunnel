@@ -14,8 +14,8 @@ Warp, которые соответствуют функциям из [sim.h](..
 
 ## Сборка фронтенда
 
-Для сборки нужны CMake, C++17, генератор ANTLR4, ANTLR4 C++ runtime, CLI11
-и LLVM с CMake-конфигурацией. Из корня репозитория запустите
+Для сборки нужны CMake, C++17, генератор ANTLR4, ANTLR4 C++ runtime, CLI11,
+LLVM и SDL2 с CMake-конфигурацией. Из корня репозитория запустите
 
 ```bash
 cmake -S Frontend -B build/frontend
@@ -38,7 +38,8 @@ build/frontend/bin/warpc --dump-symbols Frontend/tests/arrays.warp
 
 Передайте `-o`, чтобы сгенерировать и записать проверенный LLVM-модуль.
 При `-o -` компилятор пишет IR в stdout, а дамп символов при
-`--dump-symbols` — в stderr. Вызов без `-o` проверяет исходник.
+`--dump-symbols` — в stderr. Без `-o` и `--run` компилятор проверяет
+исходник.
 
 ```bash
 mkdir -p build/frontend/ir
@@ -55,6 +56,20 @@ clang -Iinclude src/main.c src/sim.c build/frontend/ir/app.ll -lSDL2 \
 элементы как инициализированные в массиве вызывающей функции. Ошибки
 индексации, чтение неинициализированных элементов и недопустимые
 арифметические операции завершают исполнение через `llvm.trap`.
+
+## Запуск через LLVM ExecutionEngine
+
+```bash
+build/frontend/bin/warpc Frontend/app.warp --run
+```
+
+`--run` передаёт проверенный модуль напрямую в LLVM ExecutionEngine (MCJIT),
+как в ASM2IR. Перед вызовом `app()` фронтенд связывает функции `sim.h` с
+SDL-реализацией в [src/sim.c](../src/sim.c) и открывает окно. Клик по окну
+останавливает анимацию, после этого окно можно закрыть.
+
+Флаги `--run` и `-o` можно совмещать. В этом случае `warpc` сначала
+запишет LLVM IR, затем запустит приложение из того же модуля.
 
 ## Лексика
 

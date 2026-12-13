@@ -27,14 +27,16 @@ struct ArrayStorage {
 /// Emits LLVM IR using symbol IDs resolved by the semantic analyzer.
 class IRGenerator {
 public:
-  IRGenerator(const Symbols &Table, std::string_view SourceName)
-      : Module(llvm::StringRef(SourceName), Context), Builder(Context),
-        Table(Table), Values(Table.entries.size()),
+  IRGenerator(const Symbols &Table, std::string_view SourceName,
+              llvm::LLVMContext &Context)
+      : Context(Context), Module(std::make_unique<llvm::Module>(
+                              llvm::StringRef(SourceName), Context)),
+        Builder(Context), Table(Table), Values(Table.entries.size()),
         Arrays(Table.entries.size()), Functions(Table.entries.size()) {
-    Module.setTargetTriple(llvm::Triple(llvm::sys::getDefaultTargetTriple()));
+    Module->setTargetTriple(llvm::Triple(llvm::sys::getDefaultTargetTriple()));
   }
 
-  std::string run(const Program &Program) {
+  std::unique_ptr<llvm::Module> run(const Program &Program) {
     for (SymbolId ID = 0; ID < Table.entries.size(); ++ID)
       declareSymbol(ID);
 
@@ -44,20 +46,17 @@ public:
 
     std::string Diagnostics;
     llvm::raw_string_ostream Errors(Diagnostics);
-    if (llvm::verifyModule(Module, &Errors))
+    if (llvm::verifyModule(*Module, &Errors))
       throw std::runtime_error("LLVM IR verification failed:\n" + Diagnostics);
 
-    std::string IR;
-    llvm::raw_string_ostream Output(IR);
-    Module.print(Output, nullptr);
-    return IR;
+    return std::move(Module);
   }
 
 private:
-  /// Owns the LLVM types and constants used by the module.
-  llvm::LLVMContext Context;
+  /// Context that owns the LLVM types and constants used by the module.
+  llvm::LLVMContext &Context;
   /// Module that collects the lowered declarations.
-  llvm::Module Module;
+  std::unique_ptr<llvm::Module> Module;
   /// Emits instructions at the current position in the function body.
   llvm::IRBuilder<> Builder;
   /// Provides the checked type and compile-time value of each symbol.
@@ -86,7 +85,7 @@ private:
                                   llvm::ArrayRef<llvm::Type *> Parameters,
                                   llvm::GlobalValue::LinkageTypes Linkage) {
     auto *Type = llvm::FunctionType::get(Result, Parameters, false);
-    return llvm::Function::Create(Type, Linkage, Name, Module);
+    return llvm::Function::Create(Type, Linkage, Name, *Module);
   }
 
   llvm::Function *declareBuiltin(const Symbol &Sym) {
@@ -147,14 +146,14 @@ private:
 
   void declareArrayConstant(SymbolId ID, const Symbol &Sym) {
     auto *Data = llvm::ConstantDataArray::get(Context, Sym.constantValues);
-    auto *Storage = new llvm::GlobalVariable(Module, Data->getType(),
+    auto *Storage = new llvm::GlobalVariable(*Module, Data->getType(),
                                              /*isConstant=*/true,
                                              llvm::GlobalValue::PrivateLinkage,
                                              Data, "warp.const." + Sym.name);
     std::vector<std::uint8_t> Bytes(Sym.type.extent, 1);
     auto *Flags = llvm::ConstantDataArray::get(Context, Bytes);
     auto *Initialized = new llvm::GlobalVariable(
-        Module, Flags->getType(),
+        *Module, Flags->getType(),
         /*isConstant=*/true, llvm::GlobalValue::PrivateLinkage, Flags,
         "warp.init." + Sym.name);
     Arrays[ID] = {Storage, Initialized};
@@ -503,9 +502,11 @@ private:
 
 } // namespace
 
-std::string generateIR(const Program &Program, const Symbols &Symbols,
-                       std::string_view SourceName) {
-  return IRGenerator(Symbols, SourceName).run(Program);
+std::unique_ptr<llvm::Module> generateIR(const Program &Program,
+                                         const Symbols &Symbols,
+                                         std::string_view SourceName,
+                                         llvm::LLVMContext &Context) {
+  return IRGenerator(Symbols, SourceName, Context).run(Program);
 }
 
 } // namespace warp
