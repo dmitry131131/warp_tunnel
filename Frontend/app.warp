@@ -1,0 +1,188 @@
+const SCREEN_WIDTH = 1536;
+const SCREEN_HEIGHT = 768;
+const STAR_COUNT = 5000;
+const FRAME_COUNT = 10000;
+const ANGLE_COUNT = 256;
+const CORDIC_STEPS = 16;
+
+const Q16_ONE = 1 << 16;
+const PI = 205887;
+const CORDIC_GAIN_INV = 39797;
+const Z_MIN = 16000;
+const Z_MAX = 100000;
+const Z_RANGE = Z_MAX - Z_MIN;
+const DZ = 700;
+const SWIRL = 6500;
+const SCALE = SCREEN_WIDTH * 55 / 100;
+const CX = SCREEN_WIDTH / 2;
+const CY = SCREEN_HEIGHT / 2;
+
+const ATAN_TABLE: [CORDIC_STEPS] = [
+    51472, 30386, 16055, 8149, 4091, 2047, 1024, 512,
+    256, 128, 64, 32, 16, 8, 4, 2,
+];
+
+fn clampByte(value) {
+    if value < 0 {
+        return 0;
+    }
+    if value > 255 {
+        return 255;
+    }
+    return value;
+}
+
+fn abs64(value) {
+    if value < 0 {
+        return -value;
+    }
+    return value;
+}
+
+fn max(a, b) {
+    if a > b {
+        return a;
+    }
+    return b;
+}
+
+fn randomCoordinate() {
+    return (simRand() % 2001 - 1000) * Q16_ONE / 1000;
+}
+
+fn colorShift() {
+    return simRand() % 61 - 40;
+}
+
+fn putCross(x, y, argb) {
+    simPutPixel(x, y, argb);
+    if x + 1 < SCREEN_WIDTH {
+        simPutPixel(x + 1, y, argb);
+    }
+    if x - 1 >= 0 {
+        simPutPixel(x - 1, y, argb);
+    }
+    if y + 1 < SCREEN_HEIGHT {
+        simPutPixel(x, y + 1, argb);
+    }
+    if y - 1 >= 0 {
+        simPutPixel(x, y - 1, argb);
+    }
+}
+
+fn setSinCosTables(sin_table: ref mut [ANGLE_COUNT],
+                   cos_table: ref mut [ANGLE_COUNT],
+                   atan_table: ref [CORDIC_STEPS]) {
+    for i in 0 .. ANGLE_COUNT {
+        let z = Z_MIN + Z_RANGE * i / (ANGLE_COUNT - 1);
+        let mut angle = (SWIRL << 16) / z;
+        let mut sign_sin = 1;
+        let mut sign_cos = 1;
+        if angle > PI {
+            angle = angle - PI;
+            sign_sin = -1;
+            sign_cos = -1;
+        }
+        if angle > PI / 2 {
+            angle = PI - angle;
+            sign_cos = -sign_cos;
+        }
+
+        // CORDIC rotation in Q16.16.
+        let mut x = CORDIC_GAIN_INV;
+        let mut y = 0;
+        let mut zc = angle;
+        for j in 0 .. CORDIC_STEPS {
+            let prev_x = x;
+            if zc >= 0 {
+                x = x - (y >> j);
+                y = y + (prev_x >> j);
+                zc = zc - atan_table[j];
+            } else {
+                x = x + (y >> j);
+                y = y - (prev_x >> j);
+                zc = zc + atan_table[j];
+            }
+        }
+
+        cos_table[i] = sign_cos * x;
+        sin_table[i] = sign_sin * y;
+    }
+}
+
+fn app() {
+    let mut sx: [STAR_COUNT];
+    let mut sy: [STAR_COUNT];
+    let mut sz: [STAR_COUNT];
+    let mut cr: [STAR_COUNT];
+    let mut cg: [STAR_COUNT];
+    let mut cb: [STAR_COUNT];
+    let mut sin_table: [ANGLE_COUNT];
+    let mut cos_table: [ANGLE_COUNT];
+
+    setSinCosTables(sin_table, cos_table, ATAN_TABLE);
+
+    for i in 0 .. STAR_COUNT {
+        sx[i] = randomCoordinate();
+        sy[i] = randomCoordinate();
+        sz[i] = Z_MIN + (simRand() % 10000) * Z_RANGE / 10000;
+        let shift = colorShift();
+        cr[i] = shift;
+        cb[i] = -shift;
+        cg[i] = colorShift();
+    }
+
+    for frame in 0 .. FRAME_COUNT {
+        if simHasClick() {
+            simFlush();
+            return;
+        }
+
+        for i in 0 .. STAR_COUNT {
+            let z = sz[i];
+            let zp = z + DZ * 6;
+            let index = clampByte((z - Z_MIN) * (ANGLE_COUNT - 1) / Z_RANGE);
+            let prev_index = clampByte((zp - Z_MIN) * (ANGLE_COUNT - 1) / Z_RANGE);
+            let c = cos_table[index];
+            let s = sin_table[index];
+            let cp = cos_table[prev_index];
+            let sp = sin_table[prev_index];
+
+            // Project the star at its current depth and at the tail of its trail.
+            let rx = (sx[i] * c - sy[i] * s) >> 16;
+            let ry = (sx[i] * s + sy[i] * c) >> 16;
+            let rxp = (sx[i] * cp - sy[i] * sp) >> 16;
+            let ryp = (sx[i] * sp + sy[i] * cp) >> 16;
+            let x0 = CX + rx * SCALE / z;
+            let y0 = CY + ry * SCALE / z;
+            let x1 = CX + rxp * SCALE / zp;
+            let y1 = CY + ryp * SCALE / zp;
+
+            let brightness = clampByte((Z_MAX - z) * 255 / Z_RANGE);
+            let r = clampByte(brightness + cr[i]);
+            let g = clampByte(brightness / 3 + cg[i]);
+            let b = clampByte(brightness + cb[i]);
+            let argb = 0xFF000000 | (r << 16) | (g << 8) | b;
+
+            let dx = x0 - x1;
+            let dy = y0 - y1;
+            let length = max(1, max(abs64(dx), abs64(dy)));
+            for k in 0 ..= length {
+                let x = x1 + dx * k / length;
+                let y = y1 + dy * k / length;
+                if x >= 0 && x < SCREEN_WIDTH && y >= 0 && y < SCREEN_HEIGHT {
+                    putCross(x, y, argb);
+                }
+            }
+
+            sz[i] = z - DZ;
+            if sz[i] < Z_MIN {
+                sx[i] = randomCoordinate();
+                sy[i] = randomCoordinate();
+                sz[i] = Z_MAX;
+            }
+        }
+
+        simFlush();
+    }
+}

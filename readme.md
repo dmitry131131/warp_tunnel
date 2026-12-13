@@ -22,3 +22,8 @@ A small graphical app written on C lang. This app renders the beautiful view of 
     cmake --build build/Release --target app_ir_gen
     ./build/Release/bin/app_ir_gen > IR/app_gen.ll
 ```
+
+# Warp language
+
+`Frontend/app.warp` expresses the same simulation in the proposed language.
+See the [grammar, language rules, and tests](Frontend/README.md).

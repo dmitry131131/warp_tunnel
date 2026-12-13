@@ -1,0 +1,14 @@
+const SIZE = 3;
+const VALUES: [SIZE] = [7, -2, 0x10,];
+
+fn copy(values: ref [SIZE], output: ref mut [SIZE]) {
+    for i in 0 .. SIZE {
+        output[i] = values[i];
+    }
+}
+
+fn lastValue() {
+    let mut buffer: [SIZE];
+    copy(VALUES, buffer);
+    return buffer[SIZE - 1];
+}

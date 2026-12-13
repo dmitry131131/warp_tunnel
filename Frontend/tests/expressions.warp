@@ -1,0 +1,12 @@
+const Q16_ONE = 1 << 16;
+const OPAQUE = 0xFF000000;
+
+fn packRed(red) {
+    return OPAQUE | (red << 16);
+}
+
+fn fixedPoint() {
+    let product = 3 + 2 * Q16_ONE;
+    let channel = packRed(255);
+    return ((-product) >> 16) + (-7 % 3) + channel;
+}

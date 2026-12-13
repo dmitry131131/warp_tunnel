@@ -1,0 +1,18 @@
+fn isVisible(x, clicked) {
+    return !clicked && x >= 0 && x < 1536 || false;
+}
+
+fn app() {
+    let mut count = 0;
+    for i in 0 ..= 2 {
+        if isVisible(i, simHasClick()) {
+            count = count + i;
+        } else {
+            simFlush();
+            return;
+        }
+    }
+    if count == 3 {
+        simFlush();
+    }
+}
