@@ -1,5 +1,5 @@
 extern "C" {
-    #include "../include/sim.h"   
+#include "../include/sim.h"
 }
 
 #include "llvm/ExecutionEngine/ExecutionEngine.h"
@@ -17,19 +17,32 @@ extern "C" {
 
 using namespace llvm;
 
+/// Number of stars allocated and updated by the generated application.
 static constexpr int64_t N_STARS = 5000;
+/// Maximum number of frames drawn during a run.
 static constexpr int64_t N_STEPS = 10000;
-static constexpr int64_t PI_FIX = 205887; // pi * 65536
-static constexpr int64_t K_INV = 39797;   // 1/K for CORDIC
+/// Fixed-point representation of pi in Q16.16.
+static constexpr int64_t PI_FIX = 205887;
+/// Reciprocal of the CORDIC gain in Q16.16.
+static constexpr int64_t K_INV = 39797;
+/// Near depth limit at which a star respawns.
 static constexpr int64_t Z_MIN = 16000;
+/// Far depth used when a star respawns.
 static constexpr int64_t Z_MAX = 100000;
+/// Depth span used to normalize brightness and look up rotation angles.
 static constexpr int64_t Z_RANGE = Z_MAX - Z_MIN;
+/// Depth subtracted from a star each frame.
 static constexpr int64_t DZ = 700;
+/// Numerator for the depth-dependent rotation angle.
 static constexpr int64_t SWIRL = 6500;
-static constexpr int64_t SCALE = SIM_X_SIZE * 55 / 100; // 844
-static constexpr int64_t CX = SIM_X_SIZE / 2;           // 768
-static constexpr int64_t CY = SIM_Y_SIZE / 2;           // 384
+/// Perspective scale derived from the display width.
+static constexpr int64_t SCALE = SIM_X_SIZE * 55 / 100;
+/// Horizontal coordinate of the projection center in pixels.
+static constexpr int64_t CX = SIM_X_SIZE / 2;
+/// Vertical coordinate of the projection center in pixels.
+static constexpr int64_t CY = SIM_Y_SIZE / 2;
 
+/// Q16.16 values of atan(2^-i) for the CORDIC rotations.
 static constexpr uint64_t AtanTableData[16] = {
     51472, 30386, 16055, 8149, 4091, 2047, 1024, 512,
     256,   128,   64,    32,   16,   8,    4,    2};
@@ -50,21 +63,21 @@ int main() {
       FunctionType::get(voidType, {int32Type, int32Type, int32Type}, false));
 
   // declare void @simFlush()
-  FunctionCallee simFlushFunc =
-      module->getOrInsertFunction("simFlush", FunctionType::get(voidType, false));
+  FunctionCallee simFlushFunc = module->getOrInsertFunction(
+      "simFlush", FunctionType::get(voidType, false));
 
   // declare i32 @simRand()
-  FunctionCallee simRandFunc =
-      module->getOrInsertFunction("simRand", FunctionType::get(int32Type, false));
+  FunctionCallee simRandFunc = module->getOrInsertFunction(
+      "simRand", FunctionType::get(int32Type, false));
 
   // declare i32 @simHasClick()
   FunctionCallee simHasClickFunc = module->getOrInsertFunction(
       "simHasClick", FunctionType::get(int32Type, false));
 
   // define i64 @colorShift()
-  Function *colorShiftFunc = Function::Create(
-      FunctionType::get(int64Type, false), Function::ExternalLinkage,
-      "colorShift", module);
+  Function *colorShiftFunc =
+      Function::Create(FunctionType::get(int64Type, false),
+                       Function::ExternalLinkage, "colorShift", module);
 
   // define void @putCross(i64, i64, i64)
   Function *putCrossFunc = Function::Create(
@@ -91,15 +104,15 @@ int main() {
   // define i64 @colorShift() { return (simRand() % 61) - 40; }
   BasicBlock *csEntry = BasicBlock::Create(context, "", colorShiftFunc);
   builder.SetInsertPoint(csEntry);
-  Value *csRand = builder.CreateCall(simRandFunc);                    // %1
-  Value *csMod = builder.CreateSRem(csRand, builder.getInt32(61));    // %2
+  Value *csRand = builder.CreateCall(simRandFunc);                     // %1
+  Value *csMod = builder.CreateSRem(csRand, builder.getInt32(61));     // %2
   Value *csShift = builder.CreateNSWAdd(csMod, builder.getInt32(-40)); // %3
-  Value *csShift64 = builder.CreateSExt(csShift, int64Type);          // %4
+  Value *csShift64 = builder.CreateSExt(csShift, int64Type);           // %4
   builder.CreateRet(csShift64);
 
   // define void @putCross(i64, i64, i64)
-  Value *pcX = putCrossFunc->getArg(0);   // %0
-  Value *pcY = putCrossFunc->getArg(1);   // %1
+  Value *pcX = putCrossFunc->getArg(0);    // %0
+  Value *pcY = putCrossFunc->getArg(1);    // %1
   Value *pcArgb = putCrossFunc->getArg(2); // %2
 
   BasicBlock *pcEntry = BasicBlock::Create(context, "", putCrossFunc);
@@ -116,7 +129,8 @@ int main() {
   Value *pcArgb32 = builder.CreateTrunc(pcArgb, int32Type); // %6
   // simPutPixel(x, y, argb)
   builder.CreateCall(simPutPixelFunc, {pcX32, pcY32, pcArgb32});
-  Value *pcRightOk = builder.CreateICmpSLT(pcX, builder.getInt64(SIM_X_SIZE - 1)); // %7
+  Value *pcRightOk =
+      builder.CreateICmpSLT(pcX, builder.getInt64(SIM_X_SIZE - 1)); // %7
   builder.CreateCondBr(pcRightOk, pcBB8, pcBB11);
 
   builder.SetInsertPoint(pcBB8);
@@ -131,7 +145,8 @@ int main() {
   builder.CreateBr(pcBB13);
 
   builder.SetInsertPoint(pcBB13);
-  Value *pcDownOk = builder.CreateICmpSLT(pcY, builder.getInt64(SIM_Y_SIZE - 1)); // %14
+  Value *pcDownOk =
+      builder.CreateICmpSLT(pcY, builder.getInt64(SIM_Y_SIZE - 1)); // %14
   builder.CreateCondBr(pcDownOk, pcBB15, pcBB18);
 
   builder.SetInsertPoint(pcBB15);
@@ -169,36 +184,39 @@ int main() {
   builder.CreateRetVoid();
 
   builder.SetInsertPoint(scBB5);
-  PHINode *scI = builder.CreatePHI(int64Type, 2);                            // %6
-  Value *scI32 = builder.CreateTrunc(scI, int32Type);                        // %7
-  Value *scZq = builder.CreateMul(scI32, builder.getInt32(Z_RANGE), "", true, true);  // %8
-  Value *scZq2 = builder.CreateUDiv(scZq, builder.getInt32(255));            // %9
-  Value *scZ = builder.CreateAdd(scZq2, builder.getInt32(Z_MIN), "", true, true);     // %10
-  Value *scT = builder.CreateUDiv(builder.getInt32(SWIRL << 16), scZ);       // %11
-  Value *scT64 = builder.CreateZExt(scT, int64Type);                         // %12
+  PHINode *scI = builder.CreatePHI(int64Type, 2);     // %6
+  Value *scI32 = builder.CreateTrunc(scI, int32Type); // %7
+  Value *scZq =
+      builder.CreateMul(scI32, builder.getInt32(Z_RANGE), "", true, true); // %8
+  Value *scZq2 = builder.CreateUDiv(scZq, builder.getInt32(255));          // %9
+  Value *scZ =
+      builder.CreateAdd(scZq2, builder.getInt32(Z_MIN), "", true, true); // %10
+  Value *scT = builder.CreateUDiv(builder.getInt32(SWIRL << 16), scZ);   // %11
+  Value *scT64 = builder.CreateZExt(scT, int64Type);                     // %12
   builder.CreateBr(scBB13);
 
   builder.SetInsertPoint(scBB13);
-  PHINode *scJ = builder.CreatePHI(int64Type, 2);       // %14
-  PHINode *scZcPhi = builder.CreatePHI(int64Type, 2);   // %15
-  PHINode *scYPhi = builder.CreatePHI(int64Type, 2);    // %16
-  PHINode *scXPhi = builder.CreatePHI(int64Type, 2);    // %17
+  PHINode *scJ = builder.CreatePHI(int64Type, 2);                        // %14
+  PHINode *scZcPhi = builder.CreatePHI(int64Type, 2);                    // %15
+  PHINode *scYPhi = builder.CreatePHI(int64Type, 2);                     // %16
+  PHINode *scXPhi = builder.CreatePHI(int64Type, 2);                     // %17
   Value *scZcGe0 = builder.CreateICmpSGT(scZcPhi, builder.getInt64(-1)); // %18
-  Value *scYShift = builder.CreateAShr(scYPhi, scJ);    // %19 (y >> j)
-  Value *scXShift = builder.CreateAShr(scXPhi, scJ);    // %20 (x >> j)
-  Value *scAtanPtr = builder.CreateInBoundsGEP(int64Type, scAtanTable, scJ); // %21
-  Value *scAtanVal = builder.CreateLoad(int64Type, scAtanPtr);               // %22
+  Value *scYShift = builder.CreateAShr(scYPhi, scJ); // %19 (y >> j)
+  Value *scXShift = builder.CreateAShr(scXPhi, scJ); // %20 (x >> j)
+  Value *scAtanPtr =
+      builder.CreateInBoundsGEP(int64Type, scAtanTable, scJ);  // %21
+  Value *scAtanVal = builder.CreateLoad(int64Type, scAtanPtr); // %22
   builder.CreateCondBr(scZcGe0, scBB23, scBB27);
 
-  builder.SetInsertPoint(scBB23); // zc >= 0
-  Value *scXnPos = builder.CreateNSWSub(scXPhi, scYShift);  // %24 x - (y >> j)
-  Value *scYnPos = builder.CreateNSWAdd(scXShift, scYPhi);  // %25 (x >> j) + y
+  builder.SetInsertPoint(scBB23);                            // zc >= 0
+  Value *scXnPos = builder.CreateNSWSub(scXPhi, scYShift);   // %24 x - (y >> j)
+  Value *scYnPos = builder.CreateNSWAdd(scXShift, scYPhi);   // %25 (x >> j) + y
   Value *scZcPos = builder.CreateNSWSub(scZcPhi, scAtanVal); // %26
   builder.CreateBr(scBB31);
 
-  builder.SetInsertPoint(scBB27); // zc < 0
-  Value *scXnNeg = builder.CreateNSWAdd(scYShift, scXPhi);  // %28 (y >> j) + x
-  Value *scYnNeg = builder.CreateNSWSub(scYPhi, scXShift);  // %29
+  builder.SetInsertPoint(scBB27);                            // zc < 0
+  Value *scXnNeg = builder.CreateNSWAdd(scYShift, scXPhi);   // %28 (y >> j) + x
+  Value *scYnNeg = builder.CreateNSWSub(scYPhi, scXShift);   // %29
   Value *scZcNeg = builder.CreateNSWAdd(scAtanVal, scZcPhi); // %30
   builder.CreateBr(scBB31);
 
@@ -206,17 +224,21 @@ int main() {
   PHINode *scZcNew = builder.CreatePHI(int64Type, 2); // %32
   PHINode *scXNew = builder.CreatePHI(int64Type, 2);  // %33
   PHINode *scYNew = builder.CreatePHI(int64Type, 2);  // %34
-  Value *scJNext = builder.CreateAdd(scJ, builder.getInt64(1), "", true, true); // %35
-  Value *scJDone = builder.CreateICmpEQ(scJNext, builder.getInt64(16));         // %36
+  Value *scJNext =
+      builder.CreateAdd(scJ, builder.getInt64(1), "", true, true);      // %35
+  Value *scJDone = builder.CreateICmpEQ(scJNext, builder.getInt64(16)); // %36
   builder.CreateCondBr(scJDone, scBB37, scBB13);
 
   builder.SetInsertPoint(scBB37);
-  Value *scCosPtr = builder.CreateInBoundsGEP(int64Type, scCosTable, scI); // %38
-  builder.CreateStore(scXNew, scCosPtr); // cos_table[i] = x
-  Value *scSinPtr = builder.CreateInBoundsGEP(int64Type, scSinTable, scI); // %39
-  builder.CreateStore(scYNew, scSinPtr); // sin_table[i] = y
-  Value *scINext = builder.CreateAdd(scI, builder.getInt64(1), "", true, true); // %40
-  Value *scIDone = builder.CreateICmpEQ(scINext, builder.getInt64(256));        // %41
+  Value *scCosPtr =
+      builder.CreateInBoundsGEP(int64Type, scCosTable, scI); // %38
+  builder.CreateStore(scXNew, scCosPtr);                     // cos_table[i] = x
+  Value *scSinPtr =
+      builder.CreateInBoundsGEP(int64Type, scSinTable, scI); // %39
+  builder.CreateStore(scYNew, scSinPtr);                     // sin_table[i] = y
+  Value *scINext =
+      builder.CreateAdd(scI, builder.getInt64(1), "", true, true);       // %40
+  Value *scIDone = builder.CreateICmpEQ(scINext, builder.getInt64(256)); // %41
   builder.CreateCondBr(scIDone, scBB4, scBB5);
 
   scI->addIncoming(builder.getInt64(0), scEntry);
@@ -253,8 +275,8 @@ int main() {
 
   // Clamp helper: smax(v, 0) then umin(v, 255)
   auto clamp0_255 = [&](Value *v) -> Value * {
-    Value *lo = builder.CreateBinaryIntrinsic(Intrinsic::smax, v,
-                                              builder.getInt64(0));
+    Value *lo =
+        builder.CreateBinaryIntrinsic(Intrinsic::smax, v, builder.getInt64(0));
     return builder.CreateBinaryIntrinsic(Intrinsic::umin, lo,
                                          builder.getInt64(255));
   };
@@ -269,17 +291,23 @@ int main() {
   };
 
   builder.SetInsertPoint(appEntry);
-  AllocaInst *sxAlloca = builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
+  AllocaInst *sxAlloca =
+      builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
   sxAlloca->setAlignment(Align(16));
-  AllocaInst *syAlloca = builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
+  AllocaInst *syAlloca =
+      builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
   syAlloca->setAlignment(Align(16));
-  AllocaInst *szAlloca = builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
+  AllocaInst *szAlloca =
+      builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
   szAlloca->setAlignment(Align(16));
-  AllocaInst *crAlloca = builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
+  AllocaInst *crAlloca =
+      builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
   crAlloca->setAlignment(Align(16));
-  AllocaInst *cgAlloca = builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
+  AllocaInst *cgAlloca =
+      builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
   cgAlloca->setAlignment(Align(16));
-  AllocaInst *cbAlloca = builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
+  AllocaInst *cbAlloca =
+      builder.CreateAlloca(ArrayType::get(int64Type, N_STARS));
   cbAlloca->setAlignment(Align(16));
   AllocaInst *cosAlloca = builder.CreateAlloca(ArrayType::get(int64Type, 256));
   cosAlloca->setAlignment(Align(16));
@@ -323,7 +351,8 @@ int main() {
   Value *appCgPtrInit = builder.CreateInBoundsGEP(int64Type, cgAlloca, appI);
   builder.CreateStore(appCgInit, appCgPtrInit);
   // ++i; if (i == N_STARS) ...
-  Value *appINext = builder.CreateAdd(appI, builder.getInt64(1), "", true, true);
+  Value *appINext =
+      builder.CreateAdd(appI, builder.getInt64(1), "", true, true);
   Value *appIDone = builder.CreateICmpEQ(appINext, builder.getInt64(N_STARS));
   builder.CreateCondBr(appIDone, appBB46, appBB9);
 
@@ -343,17 +372,21 @@ int main() {
   // %51: simFlush(); ++step; if (step == N_STEPS) -> exit
   builder.SetInsertPoint(appBB51);
   builder.CreateCall(simFlushFunc);
-  Value *appStepNext = builder.CreateAdd(appStep, builder.getInt64(1), "", true, true);
-  Value *appStepDone = builder.CreateICmpEQ(appStepNext, builder.getInt64(N_STEPS));
+  Value *appStepNext =
+      builder.CreateAdd(appStep, builder.getInt64(1), "", true, true);
+  Value *appStepDone =
+      builder.CreateICmpEQ(appStepNext, builder.getInt64(N_STEPS));
   builder.CreateCondBr(appStepDone, appBB174, appBB46);
 
   // %54: for (long i = 0; i < N_STARS; ++i) - one star motion
   builder.SetInsertPoint(appBB54);
   PHINode *appStar = builder.CreatePHI(int64Type, 2); // %55
-  Value *appZPtr = builder.CreateInBoundsGEP(int64Type, szAlloca, appStar); // %56
-  Value *appZ = builder.CreateLoad(int64Type, appZPtr);                     // %57 = z
-  Value *appZp = builder.CreateNSWAdd(appZ, builder.getInt64(DZ * 6));      // %58 = zp
-  Value *appZ255 = builder.CreateMul(appZ, builder.getInt64(255));          // %59
+  Value *appZPtr =
+      builder.CreateInBoundsGEP(int64Type, szAlloca, appStar); // %56
+  Value *appZ = builder.CreateLoad(int64Type, appZPtr);        // %57 = z
+  Value *appZp =
+      builder.CreateNSWAdd(appZ, builder.getInt64(DZ * 6));        // %58 = zp
+  Value *appZ255 = builder.CreateMul(appZ, builder.getInt64(255)); // %59
   // idx = clamp(((z - Z_MIN) * 255) / z_range)
   Value *appIdxRaw = builder.CreateAdd(appZ255, builder.getInt64(-Z_MIN * 255));
   Value *appIdxPre = builder.CreateSDiv(appIdxRaw, builder.getInt64(Z_RANGE));
@@ -363,32 +396,35 @@ int main() {
   Value *appSinPtr = builder.CreateInBoundsGEP(int64Type, sinAlloca, appIdx);
   Value *appSinVal = builder.CreateLoad(int64Type, appSinPtr); // sin_table[idx]
   // idxp = clamp(((zp - Z_MIN) * 255) / z_range)
-  Value *appIdxpRaw = builder.CreateAdd(appZ255, builder.getInt64(-(Z_MIN - DZ * 6) * 255));
+  Value *appIdxpRaw =
+      builder.CreateAdd(appZ255, builder.getInt64(-(Z_MIN - DZ * 6) * 255));
   Value *appIdxpPre = builder.CreateSDiv(appIdxpRaw, builder.getInt64(Z_RANGE));
   Value *appIdxp = clamp0_255(appIdxpPre);
   Value *appCosPtrP = builder.CreateInBoundsGEP(int64Type, cosAlloca, appIdxp);
-  Value *appCosValP = builder.CreateLoad(int64Type, appCosPtrP); // cos_table[idxp]
+  Value *appCosValP =
+      builder.CreateLoad(int64Type, appCosPtrP); // cos_table[idxp]
   Value *appSinPtrP = builder.CreateInBoundsGEP(int64Type, sinAlloca, appIdxp);
-  Value *appSinValP = builder.CreateLoad(int64Type, appSinPtrP); // sin_table[idxp]
+  Value *appSinValP =
+      builder.CreateLoad(int64Type, appSinPtrP); // sin_table[idxp]
   // Rotate (multiply to the rotation matrix)
   Value *appSxPtr = builder.CreateInBoundsGEP(int64Type, sxAlloca, appStar);
   Value *appSx = builder.CreateLoad(int64Type, appSxPtr);
-  Value *appSxCos = builder.CreateNSWMul(appSx, appCosVal);         // sx * cos
+  Value *appSxCos = builder.CreateNSWMul(appSx, appCosVal); // sx * cos
   Value *appSyPtr = builder.CreateInBoundsGEP(int64Type, syAlloca, appStar);
   Value *appSy = builder.CreateLoad(int64Type, appSyPtr);
-  Value *appSySin = builder.CreateNSWMul(appSy, appSinVal);         // sy * sin
+  Value *appSySin = builder.CreateNSWMul(appSy, appSinVal); // sy * sin
   Value *appRot1 = builder.CreateNSWSub(appSxCos, appSySin);
   Value *appRx = builder.CreateAShr(appRot1, builder.getInt64(16)); // rx
   Value *appSxSin = builder.CreateNSWMul(appSx, appSinVal);         // sx * sin
   Value *appSyCos = builder.CreateNSWMul(appSy, appCosVal);         // sy * cos
   Value *appRot2 = builder.CreateNSWAdd(appSyCos, appSxSin);
   Value *appRy = builder.CreateAShr(appRot2, builder.getInt64(16)); // ry
-  Value *appSxCosP = builder.CreateNSWMul(appSx, appCosValP);       // sx * cos_p
-  Value *appSySinP = builder.CreateNSWMul(appSy, appSinValP);       // sy * sin_p
+  Value *appSxCosP = builder.CreateNSWMul(appSx, appCosValP); // sx * cos_p
+  Value *appSySinP = builder.CreateNSWMul(appSy, appSinValP); // sy * sin_p
   Value *appRot3 = builder.CreateNSWSub(appSxCosP, appSySinP);
   Value *appRxp = builder.CreateAShr(appRot3, builder.getInt64(16)); // rxp
-  Value *appSxSinP = builder.CreateNSWMul(appSx, appSinValP);        // sx * sin_p
-  Value *appSyCosP = builder.CreateNSWMul(appSy, appCosValP);        // sy * cos_p
+  Value *appSxSinP = builder.CreateNSWMul(appSx, appSinValP); // sx * sin_p
+  Value *appSyCosP = builder.CreateNSWMul(appSy, appCosValP); // sy * cos_p
   Value *appRot4 = builder.CreateNSWAdd(appSyCosP, appSxSinP);
   Value *appRyp = builder.CreateAShr(appRot4, builder.getInt64(16)); // ryp
 
@@ -430,10 +466,14 @@ int main() {
   // Line from (x1, y1) to (x0, y0): dx = x0' - x1', dy = y0' - y1'
   Value *appDx = builder.CreateNSWSub(appX0, appX1);
   Value *appDy = builder.CreateNSWSub(appY0, appY1);
-  Value *appAdx = builder.CreateBinaryIntrinsic(Intrinsic::abs, appDx, builder.getTrue());
-  Value *appAdy = builder.CreateBinaryIntrinsic(Intrinsic::abs, appDy, builder.getTrue());
-  Value *appLenMax = builder.CreateBinaryIntrinsic(Intrinsic::umax, appAdx, appAdy);
-  Value *appLen = builder.CreateBinaryIntrinsic(Intrinsic::umax, appLenMax, builder.getInt64(1));
+  Value *appAdx =
+      builder.CreateBinaryIntrinsic(Intrinsic::abs, appDx, builder.getTrue());
+  Value *appAdy =
+      builder.CreateBinaryIntrinsic(Intrinsic::abs, appDy, builder.getTrue());
+  Value *appLenMax =
+      builder.CreateBinaryIntrinsic(Intrinsic::umax, appAdx, appAdy);
+  Value *appLen = builder.CreateBinaryIntrinsic(Intrinsic::umax, appLenMax,
+                                                builder.getInt64(1));
   builder.CreateBr(appBB143);
 
   builder.SetInsertPoint(appBB143);
@@ -456,7 +496,8 @@ int main() {
 
   builder.SetInsertPoint(appBB155);
 
-  Value *appKNext = builder.CreateAdd(appK, builder.getInt64(1), "", true, false);
+  Value *appKNext =
+      builder.CreateAdd(appK, builder.getInt64(1), "", true, false);
   Value *appKDone = builder.CreateICmpEQ(appK, appLen);
   builder.CreateCondBr(appKDone, appBB140, appBB143);
 
@@ -467,7 +508,8 @@ int main() {
   Value *appZLow = builder.CreateICmpSLT(appZ, builder.getInt64(Z_MIN + DZ));
   builder.CreateCondBr(appZLow, appBB158, appBB171);
 
-  // %158: respawn: new sx, sy = (simRand() % 2001 - 1000) * 65536 / 1000, sz = Z_MAX
+  // %158: respawn: new sx, sy = (simRand() % 2001 - 1000) * 65536 / 1000, sz =
+  // Z_MAX
   builder.SetInsertPoint(appBB158);
   builder.CreateStore(randCoordinate(), appSxPtr);
   builder.CreateStore(randCoordinate(), appSyPtr);
@@ -476,8 +518,10 @@ int main() {
 
   // %171: ++i; if (i == N_STARS) -> next step
   builder.SetInsertPoint(appBB171);
-  Value *appStarNext = builder.CreateAdd(appStar, builder.getInt64(1), "", true, true);
-  Value *appStarDone = builder.CreateICmpEQ(appStarNext, builder.getInt64(N_STARS));
+  Value *appStarNext =
+      builder.CreateAdd(appStar, builder.getInt64(1), "", true, true);
+  Value *appStarDone =
+      builder.CreateICmpEQ(appStarNext, builder.getInt64(N_STARS));
   builder.CreateCondBr(appStarDone, appBB51, appBB54);
 
   builder.SetInsertPoint(appBB174);
@@ -503,8 +547,7 @@ int main() {
   InitializeNativeTarget();
   InitializeNativeTargetAsmPrinter();
 
-  ExecutionEngine *ee =
-      EngineBuilder(std::unique_ptr<Module>(module)).create();
+  ExecutionEngine *ee = EngineBuilder(std::unique_ptr<Module>(module)).create();
   if (!ee) {
     errs() << "[EE] Failed to create ExecutionEngine\n";
     return EXIT_FAILURE;
