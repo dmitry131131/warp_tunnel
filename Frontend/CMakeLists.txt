@@ -39,6 +39,7 @@ add_executable(warpc
     src/main.cpp
     src/AstBuilder.cpp
     src/Semantics.cpp
+    src/IRGen.cpp
     ${GENERATED_SOURCES}
     ${GENERATED_HEADERS}
 )
@@ -48,5 +49,5 @@ target_include_directories(warpc PRIVATE
     "${GENERATED_DIR}"
 )
 target_include_directories(warpc SYSTEM PRIVATE ${LLVM_INCLUDE_DIRS})
-target_link_libraries(warpc PRIVATE antlr4_shared CLI11::CLI11 LLVMSupport)
+target_link_libraries(warpc PRIVATE antlr4_shared CLI11::CLI11 LLVM)
 set_target_properties(warpc PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
