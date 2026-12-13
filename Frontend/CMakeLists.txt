@@ -35,6 +35,8 @@ add_custom_command(
     VERBATIM
 )
 
+add_custom_target(warp_parser DEPENDS ${GENERATED_SOURCES} ${GENERATED_HEADERS})
+
 add_executable(warpc
     src/main.cpp
     src/AstBuilder.cpp
@@ -43,6 +45,7 @@ add_executable(warpc
     ${GENERATED_SOURCES}
     ${GENERATED_HEADERS}
 )
+add_dependencies(warpc warp_parser)
 target_compile_features(warpc PRIVATE cxx_std_17)
 target_include_directories(warpc PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
